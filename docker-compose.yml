@@ -1,0 +1,57 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: metabase-test-mysql
+    command: --default-authentication-plugin=mysql_native_password
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${METABASE_APP_DB:-metabase_app}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql-init.sql:/docker-entrypoint-initdb.d/01-init-reporting.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  metabase:
+    image: metabase/metabase:latest
+    container_name: metabase-test-metabase
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "3002:3000"
+    environment:
+      MB_DB_TYPE: mysql
+      MB_DB_DBNAME: ${METABASE_APP_DB:-metabase_app}
+      MB_DB_PORT: 3306
+      MB_DB_USER: ${MYSQL_USER}
+      MB_DB_PASS: ${MYSQL_PASSWORD}
+      MB_DB_HOST: mysql
+
+  etl:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: metabase-test-etl
+    depends_on:
+      mysql:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      ETL_MYSQL_DATABASE: ${ETL_MYSQL_DATABASE:-reporting_analytics}
+    command: ["python", "run_etl.py", "--help"]
+
+volumes:
+  mysql_data:
